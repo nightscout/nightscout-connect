@@ -225,6 +225,16 @@ account ID and newer G7-era responses that return `{ accountId: "..." }`.
 Authentication and non-HTTP failures are surfaced to the state machine rather
 than treated as empty data.
 
+When Dexcom refuses the account name or password, polling stops after
+`CONNECT_SHARE_MAX_REFUSED_LOGINS` sign-ins refused in a row (1–10, default 3),
+with one log line naming Dexcom's reason. If Dexcom reports the account locked
+for too many attempts, polling stops at once. Retrying a refused password does
+not help and can lock the account, which also affects the Dexcom app. After
+correcting the settings, restart to resume. Dexcom outages, including HTTP 500
+answers without a credentials reason, keep retrying with backoff.
+`CONNECT_SHARE_REQUEST_TIMEOUT_MS` bounds each Dexcom request (1000–120000,
+default 30000), so polling recovers from a request that is never answered.
+
 
 ### Glooko
 
