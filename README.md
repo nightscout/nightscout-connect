@@ -225,6 +225,16 @@ account ID and newer G7-era responses that return `{ accountId: "..." }`.
 Authentication and non-HTTP failures are surfaced to the state machine rather
 than treated as empty data.
 
+When Dexcom refuses the account name or password, polling stops after
+`CONNECT_SHARE_MAX_REFUSED_LOGINS` sign-ins refused in a row (1–10, default 3),
+with one log line naming Dexcom's reason. If Dexcom reports the account locked
+for too many attempts, polling stops at once. Retrying a refused password does
+not help and can lock the account, which also affects the Dexcom app. After
+correcting the settings, restart to resume. Dexcom outages, including HTTP 500
+answers without a credentials reason, keep retrying with backoff.
+`CONNECT_SHARE_REQUEST_TIMEOUT_MS` bounds each Dexcom request (1000–120000,
+default 30000), so polling recovers from a request that is never answered.
+
 
 ### Glooko
 
@@ -255,7 +265,7 @@ default value for `CONNECT_GLOOKO_ENV` is `default`.
   `externalapi.glooko.com`, respectively.
 * `CONNECT_GLOOKO_SERVER` overrides the hostname selected by `CONNECT_GLOOKO_ENV`.
 * `CONNECT_GLOOKO_TIMEZONE` defines the IANA timezone used to convert Glooko local wall-clock timestamps, for example `Europe/Prague`. This handles daylight saving time based on each timestamp.
-* `CONNECT_GLOOKO_TIMEZONE_OFFSET` defines a fixed offset from UTC in hours and is retained for backward compatibility. `CONNECT_GLOOKO_TIMEZONE` takes precedence when both are configured.
+* `CONNECT_GLOOKO_TIMEZONE_OFFSET` defines a fixed offset from UTC in hours and is retained for backward compatibility. `CONNECT_GLOOKO_TIMEZONE` takes precedence when both are configured; a value that is not a number of hours from -14 to 14 (for example `PST`) is refused unless `CONNECT_GLOOKO_TIMEZONE` is set.
 
 If both, `CONNECT_GLOOKO_SERVER` and `CONNECT_GLOOKO_ENV` are set, only
 `CONNECT_GLOOKO_SERVER` will be used.
