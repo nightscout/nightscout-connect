@@ -206,6 +206,10 @@ default. Set `CONNECT_SOURCE_COLLECTIONS` to a comma-separated subset if you
 only want specific collections. Each collection uses its own cursor from the
 destination output's gap analysis.
 
+If treatments, device status or profiles cannot be read, the readings and the
+other collections are still copied, one log line names the collection, and it is
+read again at the next poll. Each request to the source ends after one minute.
+
 
 
 ### Dexcom Share
@@ -234,6 +238,13 @@ correcting the settings, restart to resume. Dexcom outages, including HTTP 500
 answers without a credentials reason, keep retrying with backoff.
 `CONNECT_SHARE_REQUEST_TIMEOUT_MS` bounds each Dexcom request (1000–120000,
 default 30000), so polling recovers from a request that is never answered.
+
+### When a vendor ends a session early
+A source normally signs in once and keeps the session until its planned end. If
+the vendor stops accepting the session before that, the next try signs in again.
+This holds for every source that answers HTTP 401, and for Dexcom Share, which
+answers HTTP 500 with a code that names the session. A new session that never
+gave data is replaced at most once an hour. Outages do not cause sign-ins.
 
 
 ### Glooko
