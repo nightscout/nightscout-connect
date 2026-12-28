@@ -387,7 +387,14 @@ for (const kind of ['REST', 'internal'])
     async () => {
       const store = checkpointStore();
       let failWrites = false,
-        failCheckpoint = false;
+        failCheckpoint = false,
+        refuseRemoval = false;
+      const errors = [];
+      const logger = { debug() {}, warn() {}, error: (message) => errors.push(message) };
+      const removeOld = async (params) => {
+        if (refuseRemoval) throw new Error('synthetic refusal');
+        return store.remove(params);
+      };
       const state = {
         version: 1,
         owner: 'c'.repeat(64),
@@ -396,7 +403,7 @@ for (const kind of ['REST', 'internal'])
       function output() {
         if (kind === 'REST')
           return restOutput(
-            { url: 'http://localhost', apiSecret: 'synthetic' },
+            { url: 'http://localhost', apiSecret: 'synthetic', logger },
             {
               create: () => ({
                 get: async (path, { params }) => ({
@@ -412,7 +419,7 @@ for (const kind of ['REST', 'internal'])
                   } else if (failWrites) throw new Error('synthetic');
                   return { data: rows };
                 },
-                delete: async (path, { params }) => store.remove(params)
+                delete: async (path, { params }) => removeOld(params)
               })
             }
           );
@@ -426,9 +433,9 @@ for (const kind of ['REST', 'internal'])
               } else cb(failWrites ? new Error('synthetic') : null, rows);
             },
             list: (params, cb) => store.list(params).then((r) => cb(null, r)),
-            remove: (params, cb) => store.remove(params).then((r) => cb(null, r))
+            remove: (params, cb) => removeOld(params).then((r) => cb(null, r), cb)
           };
-        return internalOutput({}, ctx);
+        return internalOutput({ logger }, ctx);
       }
       const first = output();
       const frame = {
@@ -448,6 +455,21 @@ for (const kind of ['REST', 'internal'])
       const restart = output(),
         restored = await restart.gap_for();
       assert.deepEqual(restored.glookoSyncStates[state.owner], state);
+      await restart(frame);
+      assert.equal(store.docs().length, 1);
+      // A multitenant connector may not delete. The data is stored, so the
+      // poll is good, the place moves on, and the log says it once.
+      errors.length = 0;
+      refuseRemoval = true;
+      for (const lastGuid of ['two', 'three']) {
+        const next = { ...state, cursors: { egvs: { lastGuid } } };
+        const known = await restart({ ...frame, glookoSync: { state: next, cursors: next.cursors } });
+        assert.deepEqual(known.glookoSyncStates[state.owner], next);
+      }
+      assert.equal(store.docs().length, 3);
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /Glooko progress records/);
+      refuseRemoval = false;
       await restart(frame);
       assert.equal(store.docs().length, 1);
     }
