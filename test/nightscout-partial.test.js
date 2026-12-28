@@ -94,3 +94,10 @@ for (const how of ['fails', 'is silent', 'trickles']) {
     await assert.rejects((await follow(t, 'entries', how)).poll());
   });
 }
+
+test('the place a source site keeps for its own Glooko reading is not copied', async () => {
+  const source = nightscoutSource({ url: 'http://127.0.0.1:1', apiSecret: '' }, axios, { debug () {} });
+  const pump = { device: 'nightscout-connect-glooko', created_at: '2026-07-01T12:00:00.000Z' };
+  const place = { device: 'nightscout-connect-glooko-sync', created_at: '2026-07-01T12:00:01.000Z' };
+  assert.deepEqual(source.transformGlucose({ devicestatus: [place, pump, place] }).devicestatus, [pump]);
+});

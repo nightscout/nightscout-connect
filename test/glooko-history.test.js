@@ -314,10 +314,28 @@ test('durable checkpoints survive restart, deduplicate replay and isolate other 
     checkpoints.save({ ...a, owner: 'bad' }, store.list, store.create, store.remove),
     /INVALID_CHECKPOINT/
   );
-  await assert.rejects(
-    checkpoints.load(async () => Array(100).fill({})),
-    /CHECKPOINT_LIMIT/
-  );
+});
+
+test('a pile of old checkpoints does not stop the connector, and is cleared in small steps', async () => {
+  const store = checkpointStore();
+  const list = async (params) => (await store.list(params)).slice(0, params.count);
+  const state = (n) => ({ version: 1, owner: 'a'.repeat(64), cursors: { egvs: { lastGuid: String(n) } } });
+  for (let n = 0; n < 130; n++) await store.create([{
+    device: checkpoints.DEVICE, created_at: new Date(now - (130 - n) * 300000).toISOString(), glookoSyncState: state(n)
+  }]);
+  assert.deepEqual((await checkpoints.load(list))['a'.repeat(64)], state(129));
+  let largest = 0;
+  const remove = async (params) => {
+    largest = Math.max(largest, params.find._id.$in.length);
+    return store.remove(params);
+  };
+  for (let n = 130; n < 140; n++) {
+    await checkpoints.save(state(n), list, store.create, remove);
+    assert.deepEqual((await checkpoints.load(list))['a'.repeat(64)], state(n));
+  }
+  assert.equal(store.docs().length, 1);
+  // Nightscout 15 reads a longer list in a query string as something else.
+  assert.equal(largest, 20);
 });
 
 test('REST checkpoint loading retries after a temporary read failure', async () => {
