@@ -207,8 +207,10 @@ only want specific collections. Each collection uses its own cursor from the
 destination output's gap analysis.
 
 If treatments, device status or profiles cannot be read, the readings and the
-other collections are still copied, one log line names the collection, and it is
-read again at the next poll. Each request to the source ends after one minute.
+other collections are still copied, and the failed one is read again at the next
+poll. The log names it when it starts failing and when it works again. Readings
+wait at most 45 seconds for a slow collection; it goes on and is stored by a
+later poll. Each request to the source ends after five minutes.
 
 
 
@@ -245,6 +247,7 @@ the vendor stops accepting the session before that, the next try signs in again.
 This holds for every source that answers HTTP 401, and for Dexcom Share, which
 answers HTTP 500 with a code that names the session. A new session that never
 gave data is replaced at most once an hour. Outages do not cause sign-ins.
+Only Dexcom Share stops after refused passwords; the other sources keep trying.
 
 
 ### Glooko

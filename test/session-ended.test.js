@@ -64,7 +64,7 @@ const VENDORS = {
 
 // `refuse({ minute, session, reads })` returns the error for a read, or
 // nothing. `signIn({ count })` may throw.
-async function run (kind, hours, refuse, signIn = () => {}) {
+async function run (kind, hours, refuse, signIn = () => {}, env = {}) {
   const vendor = VENDORS[kind];
   const seen = { signIns: 0, stored: [], reads: 0 };
   let minute = 0;
@@ -85,7 +85,7 @@ async function run (kind, hours, refuse, signIn = () => {}) {
     post: (path, body, options) => answer(path, options)
   }) };
   const driver = sources({ kind });
-  const checked = driver.validate(vendor.env);
+  const checked = driver.validate({ ...vendor.env, ...env });
   assert.equal(checked.ok, true, kind);
   const make = builder({ logger: quiet, output: async () => { seen.stored.push(minute); return {}; } });
   driver(checked.config, axios, quiet).generate_driver(make);
@@ -123,6 +123,12 @@ for (const [kind, vendor] of Object.entries(VENDORS)) {
     assert.ok(result.signIns <= 25, `${result.signIns} sign-ins in 24 hours`);
   });
 }
+
+test('nightscout: the session is replaced too when readings are not copied', async () => {
+  const result = await run('nightscout', 3, ({ minute, session }) =>
+    minute >= 20 && session === 'session-1' ? refusal(401) : null, undefined, { sourceCollections: 'treatments' });
+  assert.equal(result.signIns, 2);
+});
 
 test('dexcomshare: SessionNotValid ends the session too', async () => {
   const result = await run('dexcomshare', 1, ({ minute, session }) =>
