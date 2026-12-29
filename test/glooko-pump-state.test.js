@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { transform } = require('../lib/sources/glooko/map');
 const { rectangles, DELIVERY_SERIES } = require('../lib/sources/glooko/pump-state');
 const reconcile = require('../lib/outputs/glooko-pump-state');
+const restOutput = require('../lib/outputs/nightscout');
 const opts = { glookoEmail: 'synthetic@example.test', glookoTimezone: 'Europe/Berlin' };
 const start = Date.parse('2026-07-01T12:00:00Z') / 1000;
 function rect(from, to) {
@@ -180,3 +181,41 @@ test('reconciliation failure is not silently acknowledged', async () => {
     /storage failure/
   );
 });
+
+// A multitenant connector may not delete. If that ended the write, the place in
+// Glooko would not move on, and the next poll would store old boluses again,
+// also one that a person has deleted or changed.
+for (const [status, goesOn] of [[401, true], [403, true], [500, false], [undefined, false]])
+  test(`a note removal that ${status ? 'answers ' + status : 'gets no answer'} ${goesOn ? 'does not hold back' : 'holds back'} the place in Glooko`, async () => {
+    const errors = [], places = [];
+    let removals = 0;
+    const output = restOutput(
+      { url: 'http://localhost', apiSecret: 'synthetic', logger: { debug() {}, warn() {}, error: (message) => errors.push(message) } },
+      { create: () => ({
+        get: async (path) => ({ data: path.includes('treatments')
+          ? Array.from({ length: 30 }, (_, i) => ({ identifier: 'glooko:pump-state:old-' + i })) : [] }),
+        post: async (path, rows) => {
+          if (rows[0]?.glookoSyncState) places.push(rows[0].glookoSyncState);
+          return { data: rows };
+        },
+        delete: async () => {
+          removals++;
+          throw Object.assign(new Error('synthetic'), status && { response: { status } });
+        }
+      }) }
+    );
+    const poll = (lastGuid) => {
+      const state = { version: 1, owner: 'a'.repeat(64), cursors: { normalBoluses: { lastGuid } } };
+      return output({ glookoSync: { state, cursors: state.cursors, pumpStateWindow: { accountKey: 'synthetic', from: '2026-07-01T00:00:00Z', to: '2026-07-02T00:00:00Z', identifiers: [] } } });
+    };
+    if (!goesOn) {
+      await assert.rejects(poll('one'));
+      assert.equal(places.length, 0);
+      return;
+    }
+    for (const guid of ['one', 'two']) assert.equal((await poll(guid)).glookoSyncStates['a'.repeat(64)].cursors.normalBoluses.lastGuid, guid);
+    assert.equal(places.length, 2);
+    assert.equal(removals, 2, 'one refused request for each poll');
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /pump-state notes/);
+  });

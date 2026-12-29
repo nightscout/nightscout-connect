@@ -168,13 +168,17 @@ test('source: a source without /api/v1/profiles is read as before, and said once
   assert.deepEqual(calls.filter((c) => c.path === '/api/v1/profile.json').map((c) => c.options.params.count), [1000, 1000, 1000]);
 });
 
-test('source: other read failures still fail the poll', async () => {
+test('source: another profile failure gives no profiles and does not read every profile', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const paths = [];
   const axios = { create () { return { get (path) {
+    paths.push(path);
     if (path === '/api/v1/profiles.json') { const err = new Error('Request failed with status code 500'); err.response = { status: 500 }; return Promise.reject(err); }
     return Promise.resolve({ data: [] });
   } }; } };
   const source = nightscoutSource({ url: 'https://source.example?token=t', apiSecret: '' }, axios);
-  await assert.rejects(source.dataFromSesssion({}, null), /500/);
+  assert.deepEqual((await source.dataFromSesssion({}, null)).profiles, []);
+  assert.equal(paths.includes('/api/v1/profile.json'), false);
 });
 
 function internalSink (stored = []) {
